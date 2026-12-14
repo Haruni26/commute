@@ -1,69 +1,428 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useState, useEffect, useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
+import {
+  Map as MapIcon,
+  Star,
+  ChartNoAxesColumn,
+  MapPin,
+  Clock3,
+  BusFront,
+  Ship,
+  Search,
+  ArrowLeft,
+  ArrowRightLeft,
+  X,
+  ChevronRight,
+  Radio,
+  Info,
+} from "lucide-react";
+import type { Line, Network } from "./api/transit/schedule";
+import { color, clock } from "./display";
+
+const TransitMap = dynamic(() => import("./Map"), { ssr: false });
+const tabs = ["Live map", "Saved", "Service gaps"];
+const icons = [MapIcon, Star, ChartNoAxesColumn];
+
+function Badge({ line }: { line: Line }) {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <span className="route" style={{ background: color(line) }}>
+      {line.ferry ? <Ship /> : line.id}
+    </span>
+  );
+}
+export default function Home() {
+  const [network, setNetwork] = useState<Network>();
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState(0);
+  const [mode, setMode] = useState(0);
+  const [selected, setSelected] = useState("");
+  const [index, setIndex] = useState(0);
+  const [focus, setFocus] = useState(-1);
+  const [offline, setOffline] = useState(false);
+  const [now, setNow] = useState(0);
+  const [saved, setSaved] = useState<string[]>([]);
+  const info = useRef<HTMLDialogElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const choose = useCallback((id: string) => {
+    setSelected(id);
+    setIndex(0);
+    setFocus(-1);
+    scroll.current?.scrollTo(0, 0);
+  }, []);
+  useEffect(() => {
+    const timer = setInterval(
+      () => setNow(Math.floor(Date.now() / 1000)),
+      10000,
+    );
+    const init = requestAnimationFrame(() => {
+      try {
+        setSaved(JSON.parse(localStorage.getItem("saved") || "[]"));
+      } catch {}
+    });
+    return () => {
+      cancelAnimationFrame(init);
+      clearInterval(timer);
+    };
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        const res = await fetch(
+          "/api/transit?route=" + encodeURIComponent(selected),
+          { signal: controller.signal },
+        );
+        if (!res.ok) throw Error();
+        const data: Network = await res.json();
+        if (controller.signal.aborted) return;
+        setNetwork(data);
+        setNow(data.now);
+        setOffline(false);
+      } catch {
+        if (!controller.signal.aborted) setOffline(true);
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [selected]);
+  const routes = network?.routes ?? [];
+  const line = routes.find((r) => r.id === selected);
+  const dir = line?.directions[index];
+  const list = routes.filter(
+    (r) =>
+      (mode === 0 || r.ferry === (mode === 2)) &&
+      (tab !== 1 || saved.includes(r.id)) &&
+      (tab !== 2 || r.gap) &&
+      [r.name, r.id, ...r.directions.map((d) => d.destination)]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  if (tab === 2) list.sort((a, b) => b.gap!.minutes - a.gap!.minutes);
+  const live = !offline && (network?.positions || network?.predictions);
+  function star(r: Line) {
+    const active = saved.includes(r.id);
+    return (
+      <button
+        aria-label={(active ? "Unsave " : "Save ") + r.name}
+        className={"star " + (active ? "gold" : "")}
+        onClick={() => {
+          const next = active
+            ? saved.filter((x) => x !== r.id)
+            : [...saved, r.id];
+          setSaved(next);
+          localStorage.setItem("saved", JSON.stringify(next));
+        }}
+      >
+        <Star fill={active ? "currentColor" : "none"} />
+      </button>
+    );
+  }
+  const pick = useCallback((i: number) => {
+    setFocus(i);
+    document
+      .getElementById("stop-" + i)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, []);
+  return (
+    <>
+      <header>
+        <div className="brand">
+          <span />
+          Commute
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <nav>
+          {tabs.map((t, i) => {
+            const Icon = icons[i];
+            return (
+              <button
+                key={t}
+                className={i === tab ? "active" : ""}
+                onClick={() => {
+                  setTab(i);
+                  choose("");
+                  setQuery("");
+                  setMode(0);
+                }}
+              >
+                <Icon />
+                {t}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="place">
+          <MapPin /> Halifax, NS
+        </div>
+        <div className="time">
+          <Clock3 />
+          {now ? clock(now) : "—"}
+        </div>
+        <button
+          className="info"
+          aria-label="About the data"
+          onClick={() => info.current?.showModal()}
+        >
+          <Info />
+        </button>
+      </header>
+      <main>
+        <TransitMap
+          lines={line ? [line] : list}
+          selected={selected}
+          index={index}
+          choose={choose}
+          stop={pick}
+          focus={focus}
+        />
+        <section>
+          <div className="top">
+            {line ? (
+              <>
+                <div className="row">
+                  <button className="back" onClick={() => choose("")}>
+                    <ArrowLeft />
+                    Routes
+                  </button>
+                  {star(line)}
+                </div>
+                <h1>
+                  <Badge line={line} />
+                  {line.name}
+                </h1>
+                <button
+                  className="direction"
+                  disabled={line.directions.length < 2}
+                  onClick={() => {
+                    setIndex(1 - index);
+                    setFocus(-1);
+                    scroll.current?.scrollTo(0, 0);
+                  }}
+                >
+                  To {dir?.destination}
+                  <ArrowRightLeft />
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="row">
+                  <h1>{["Routes", "Saved routes", "Service gaps"][tab]}</h1>
+                  {tab !== 2 && (
+                    <span className={live ? "live" : "fallback"}>
+                      <i />
+                      {live
+                        ? "Live"
+                        : offline
+                          ? "Offline"
+                          : network
+                            ? "Scheduled"
+                            : "Connecting"}
+                    </span>
+                  )}
+                </div>
+                {tab === 2 && (
+                  <p>
+                    Today’s longest gaps between departures at each route’s main
+                    starting stop, 8 AM–6 PM. Select a route to inspect its
+                    stops.
+                  </p>
+                )}
+                <label className="search">
+                  <Search />
+                  <input
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      scroll.current?.scrollTo(0, 0);
+                    }}
+                    placeholder="Search routes or destinations"
+                    aria-label="Search routes or destinations"
+                  />
+                  {query && (
+                    <button
+                      aria-label="Clear search"
+                      onClick={() => setQuery("")}
+                    >
+                      <X />
+                    </button>
+                  )}
+                </label>
+                <div className="filter">
+                  {["All", "Buses", "Ferries"].map((m, i) => (
+                    <button
+                      key={m}
+                      className={mode === i ? "on" : ""}
+                      onClick={() => {
+                        setMode(i);
+                        scroll.current?.scrollTo(0, 0);
+                      }}
+                    >
+                      {i === 1 ? <BusFront /> : i === 2 ? <Ship /> : null}
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+          {offline ? (
+            <p>Connection lost. Retrying automatically.</p>
+          ) : network && !network.covered ? (
+            <p>Schedule unavailable for today. Refresh the GTFS import.</p>
+          ) : null}
+          <div className="list" ref={scroll} key={selected + tab + mode}>
+            {line ? (
+              dir?.stops.length ? (
+                dir.stops.map((s, i) => (
+                  <button
+                    key={i}
+                    id={"stop-" + i}
+                    className={"stop " + (focus === i ? "focused" : "")}
+                    onClick={() => pick(i)}
+                  >
+                    <strong>{s.name}</strong>
+                    <small>#{s.id}</small>
+                    <div className="departures">
+                      {offline
+                        ? "Updates unavailable"
+                        : i === dir.stops.length - 1
+                          ? "End of route"
+                          : s.times.length
+                            ? s.times.map((t, j) => (
+                                <span key={j}>
+                                  <b>
+                                    {t.time - now <= 30
+                                      ? "Due"
+                                      : t.time - now >= 3600
+                                        ? clock(t.time)
+                                        : Math.ceil((t.time - now) / 60) +
+                                          " min"}
+                                  </b>
+                                  <small
+                                    className={
+                                      t.delay === null
+                                        ? ""
+                                        : t.delay >= 60
+                                          ? "late"
+                                          : "good"
+                                    }
+                                  >
+                                    {t.delay === null ? (
+                                      "Scheduled"
+                                    ) : (
+                                      <>
+                                        <Radio />
+                                        {Math.abs(t.delay) < 60
+                                          ? "Live"
+                                          : Math.round(Math.abs(t.delay) / 60) +
+                                            "m " +
+                                            (t.delay > 0 ? "late" : "early")}
+                                      </>
+                                    )}
+                                  </small>
+                                </span>
+                              ))
+                            : "No departures through tomorrow"}
+                    </div>
+                  </button>
+                ))
+              ) : (
+                <p>{offline ? "Unable to load stops" : "Loading stops…"}</p>
+              )
+            ) : list.length ? (
+              list.map((r) => (
+                <div className="item" key={r.id}>
+                  <button className="routeButton" onClick={() => choose(r.id)}>
+                    <Badge line={r} />
+                    <div>
+                      <strong>{r.name}</strong>
+                      {tab === 2 && r.gap ? (
+                        <small>
+                          {r.gap.stop}
+                          <br />
+                          {clock(r.gap.from)} – {clock(r.gap.to)}
+                        </small>
+                      ) : (
+                        <small>
+                          {!offline && r.vehicles.length ? (
+                            <>
+                              <Radio className="good" />
+                              {r.vehicles.length} live{" "}
+                              {r.vehicles.length === 1 ? "vehicle" : "vehicles"}
+                            </>
+                          ) : (
+                            <>
+                              <Clock3 />
+                              Schedule
+                            </>
+                          )}
+                          {!offline && r.delay >= 3 && <em>+{r.delay} min</em>}
+                        </small>
+                      )}
+                    </div>
+                    {tab === 2 ? <b>{r.gap?.minutes}m</b> : null}
+                  </button>
+                  {tab !== 2 ? star(r) : <ChevronRight />}
+                </div>
+              ))
+            ) : (
+              <p>
+                {!network
+                  ? offline
+                    ? "Waiting for connection…"
+                    : "Loading Halifax Transit…"
+                  : tab === 1 && !saved.length
+                    ? "Select a star on the live map to save a route here."
+                    : "No matching routes."}
+              </p>
+            )}
+          </div>
+        </section>
+        <div className="legend">
+          <span />
+          <b>Bus route</b>
+          <span />
+          <b>Ferry</b>
+          <BusFront />
+          <b>Live vehicle</b>
         </div>
       </main>
-    </div>
+      <dialog ref={info}>
+        <div className="row">
+          <h1>About the map</h1>
+          <button aria-label="Close" onClick={() => info.current?.close()}>
+            <X />
+          </button>
+        </div>
+        <p>
+          The overview shows selected core routes and ferries. Open any route
+          for its most common pattern in each direction. Short turns and
+          branches may differ. Bus icons show reported positions in both
+          directions.
+        </p>
+        <p>
+          Halifax Transit feeds refresh here every 30 seconds. Orange + minutes
+          show the largest predicted next-stop delay of at least three minutes
+          on a route. Scheduled times have no live prediction.
+        </p>
+        <p>
+          Service gaps measure scheduled frequency at one stop. They don’t
+          measure demand or account for nearby routes.
+        </p>
+        <p>
+          Contains information licenced under the{" "}
+          <a href="https://data-hrm.hub.arcgis.com/pages/open-data-licence">
+            Open Government Licence—Halifax
+          </a>
+          .
+        </p>
+      </dialog>
+    </>
   );
 }
