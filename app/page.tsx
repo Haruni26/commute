@@ -12,7 +12,6 @@ import {
   Ship,
   Search,
   ArrowLeft,
-  ArrowRightLeft,
   X,
   ChevronRight,
   Radio,
@@ -45,9 +44,9 @@ export default function Home() {
   const [saved, setSaved] = useState<string[]>([]);
   const info = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const choose = useCallback((id: string) => {
+  const choose = useCallback((id: string, directionIndex = 0) => {
     setSelected(id);
-    setIndex(0);
+    setIndex(directionIndex);
     setFocus(-1);
     scroll.current?.scrollTo(0, 0);
   }, []);
@@ -180,6 +179,7 @@ export default function Home() {
           choose={choose}
           stop={pick}
           focus={focus}
+          offline={offline}
         />
         <section>
           <div className="top">
@@ -196,18 +196,24 @@ export default function Home() {
                   <Badge line={line} />
                   {line.name}
                 </h1>
-                <button
-                  className="direction"
-                  disabled={line.directions.length < 2}
-                  onClick={() => {
-                    setIndex(1 - index);
-                    setFocus(-1);
-                    scroll.current?.scrollTo(0, 0);
-                  }}
-                >
-                  To {dir?.destination}
-                  <ArrowRightLeft />
-                </button>
+                <div className="directions" role="group" aria-label="Travel direction">
+                  {line.directions.map((d, i) => (
+                    <button
+                      key={d.direction}
+                      aria-pressed={index === i}
+                      onClick={() => choose(line.id, i)}
+                      title={d.destination}
+                    >
+                      <span>To {line.id === "4" && d.destination.includes("University Ave")
+                        ? "Universities" : d.destination.replace(/ Terminal Bay .*/, "")}</span>
+                      <small>
+                        {!offline && network?.positions ? (
+                          <><Radio />{d.vehicles.length} live</>
+                        ) : "Schedule"}
+                      </small>
+                    </button>
+                  ))}
+                </div>
               </>
             ) : (
               <>
@@ -403,8 +409,9 @@ export default function Home() {
         <p>
           The overview shows selected core routes and ferries. Open any route
           for its most common pattern in each direction. Short turns and
-          branches may differ. Bus icons show reported positions in both
-          directions.
+          branches may differ. Select a destination to see buses travelling that way.
+          Vehicles with unknown direction appear only on the overview.
+          Tap a vehicle for its ID and destination.
         </p>
         <p>
           Halifax Transit feeds refresh here every 30 seconds. Orange + minutes

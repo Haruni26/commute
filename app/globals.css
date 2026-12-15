@@ -62,7 +62,7 @@ header {
   height: 72px;
   position: relative;
   z-index: 2;
-  background: white;
+  background: linear-gradient(105deg,#fafcff,#eef6ff 62%,#fbfdff);
   padding: 0 32px;
   box-shadow: 0 1px 6px #1c31461c;
 }
@@ -130,7 +130,7 @@ main {
   z-index: 0;
 }
 .leaflet-tile-pane {
-  filter: saturate(0.5) contrast(0.91) brightness(1.06);
+  filter: saturate(0.72) hue-rotate(12deg) contrast(0.84) brightness(1.12);
 }
 .pin {
   display: flex;
@@ -140,10 +140,10 @@ main {
   position: absolute;
   transform: translate(-50%, -50%);
   border: 2px solid white;
-  border-radius: 10px;
+  border-radius: 20px;
   color: white;
-  padding: 5px 7px;
-  box-shadow: 0 2px 6px #19284855;
+  padding: 6px 9px;
+  box-shadow: inset 0 2px 4px #ffffff40, 0 3px 9px #19284844;
   font:
     bold 14px "Inter Variable",
     sans-serif;
@@ -159,10 +159,14 @@ main {
 section,
 .tools > *,
 .legend,
-dialog {
-  background: white;
-  box-shadow: var(--shadow);
-  border-radius: 18px;
+dialog,
+.map .leaflet-popup-content-wrapper {
+  background: linear-gradient(135deg, #ffffffed, #f6faffc9);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid #ffffffd9;
+  box-shadow: inset 0 1px 1px #ffffffb3, 0 6px 24px #122c5024, 0 1px 4px #122c5014;
+  border-radius: 22px;
 }
 section {
   position: absolute;
@@ -233,8 +237,7 @@ input::placeholder {
 .filter {
   gap: 8px;
 }
-.filter button,
-.direction {
+.filter button {
   border-radius: 24px;
   padding: 9px 16px;
   border: 1px solid #dfe4eb;
@@ -331,14 +334,73 @@ em {
   font-size: 19px;
   margin-top: 10px;
 }
-.direction {
-  margin-top: 16px;
-  border-radius: 10px;
-  justify-content: space-between;
-  width: 100%;
-  text-align: left;
-  background: #f2f6ff;
-  color: #194fc0;
+.directions {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-top: 14px;
+  background: #50618117;
+  border-radius: 16px;
+}
+.directions button {
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  flex-direction: column;
+  padding: 8px 5px;
+  gap: 3px;
+  font-size: 13px;
+}
+.directions span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.directions small {
+  margin: 0;
+  font-size: 11px;
+}
+.directions [aria-pressed="true"] {
+  color: var(--blue);
+  background: #ffffffef;
+  box-shadow: 0 1px 5px #16284524;
+}
+.directions [aria-pressed="true"] small {
+  color: inherit;
+}
+.heading {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  filter: drop-shadow(0 0 1px white);
+}
+.heading::after {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: calc(50% - 6px);
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom: 8px solid currentColor;
+}
+.vehicle-card {
+  color: #16243f;
+  font: 13px/1.4 "Inter Variable", sans-serif;
+  width: 176px;
+}
+.vehicle-card strong {
+  font-size: 17px;
+}
+.vehicle-card small {
+  margin: 2px 0 10px;
+}
+.vehicle-card button {
+  margin-top: 10px;
+  color: var(--blue);
+}
+.map .leaflet-popup-close-button {
+  margin: 6px;
 }
 .stop {
   display: block;
@@ -528,7 +590,7 @@ section > p {
   .row + h1 {
     margin-top: 3px;
   }
-  .direction {
+  .directions {
     margin-top: 8px;
   }
 }

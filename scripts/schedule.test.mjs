@@ -40,3 +40,22 @@ test("cancelled trip is omitted",()=>{
   const updates = new Map([[date+"/"+trip.id,{trip:{scheduleRelationship:3}}]]);
   assert.ok(times({...empty,updates})[0].time>scheduled);
 });
+
+test("Route 4 separates directions by trip and keeps unassigned buses out of both", () => {
+  const four = data.routes.find(r => r.id === "4");
+  const vehicles = [0, 1].map(direction => ({
+    id: "bus-" + direction,
+    route: "4",
+    tripId: four.trips.find(t => t.direction === direction).id,
+  }));
+  vehicles.push({id: "unknown", route: "4"}, {id: "explicit", route: "4", direction: 0});
+  const result = snapshot("4", {...empty, vehicles}, day);
+  const line = result.routes.find(r => r.id === "4");
+  assert.equal(line.vehicles.length, 4);
+  assert.equal(line.directions.length, 2);
+  for (const d of line.directions) {
+    assert.deepEqual(d.vehicles.map(v => v.id),
+      d.direction === 0 ? ["bus-0", "explicit"] : ["bus-1"]);
+    assert.equal(d.vehicles[0].destination, d.destination);
+  }
+});

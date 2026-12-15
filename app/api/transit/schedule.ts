@@ -84,11 +84,26 @@ function patterns(route: Route) {
 }
 const typical = new Map(data.routes.map((route) => [route, patterns(route)]));
 
+const tripsById = new Map(
+  data.routes.flatMap((route) =>
+    route.trips.map((trip) => [trip.id, { route: route.id, trip }] as const),
+  ),
+);
+
 export function snapshot(id: string | null, live: Live, now: number) {
   const days = serviceDays(now);
   const today = days[1];
   const routes = data.routes.map((route) => {
     const { id: code, name, ferry } = route;
+    const vehicles = live.vehicles.filter((v) => v.route === code).map((v) => {
+      const match = v.tripId ? tripsById.get(v.tripId) : undefined;
+      const trip = match?.route === code ? match.trip : undefined;
+      return {
+        ...v,
+        direction: trip?.direction ?? v.direction ?? null,
+        destination: trip ? data.stops[trip.calls.at(-1)![1]].name : null,
+      };
+    });
     const variants = typical.get(route)!;
     const main = variants[0];
     const origin = main.calls[0][1];
@@ -154,6 +169,7 @@ export function snapshot(id: string | null, live: Live, now: number) {
       )
       .map((t) => ({
         direction: t.direction,
+        vehicles: vehicles.filter((v) => v.direction === t.direction),
         destination: data.stops[t.calls.at(-1)![1]].name,
         line:
           code === id ||
@@ -179,7 +195,7 @@ export function snapshot(id: string | null, live: Live, now: number) {
       directions,
       gap,
       delay: Math.round(worst / 60),
-      vehicles: live.vehicles.filter((v) => v.route === code),
+      vehicles,
     };
   });
   return {

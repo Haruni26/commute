@@ -34,7 +34,12 @@ async function download() {
     return [
       {
         route: v.trip.routeId,
-        label: v.vehicle?.label,
+        id: v.vehicle?.id || null,
+        label: v.vehicle?.label || null,
+        tripId: v.trip.tripId,
+        // Protobuf returns zero for absent scalar fields. Zero is also a valid direction.
+        direction: Object.hasOwn(v.trip, "directionId") ? v.trip.directionId : null,
+        bearing: Object.hasOwn(v.position, "bearing") ? v.position.bearing : null,
         point: [v.position.latitude, v.position.longitude] as [number, number],
       },
     ];

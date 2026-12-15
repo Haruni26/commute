@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Line } from "./api/transit/schedule";
 import { color } from "./display";
 
+type Vehicle = Line["vehicles"][number];
 const bus = renderToStaticMarkup(<BusFront size={16} strokeWidth={2.4} />);
 const ship = renderToStaticMarkup(<Ship size={17} />);
 function reset(map: L.Map) {
@@ -22,16 +23,19 @@ export default function TransitMap({
   choose,
   stop,
   focus,
+  offline,
 }: {
   lines: Line[];
   selected: string;
   index: number;
-  choose: (id: string) => void;
+  choose: (id: string, index?: number) => void;
   stop: (i: number) => void;
   focus: number;
+  offline: boolean;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const instance = useRef<L.Map | null>(null);
+  const active = useRef<{ popup: L.Popup; key: string } | null>(null);
   const previous = useRef("");
   const [layers, setLayers] = useState(false);
   const [vehicles, setVehicles] = useState(true);
@@ -60,9 +64,10 @@ export default function TransitMap({
   useEffect(() => {
     const map = instance.current!;
     const group = L.layerGroup().addTo(map);
-    const markers: { point: L.LatLngTuple; line: Line; vehicle: boolean }[] =
+    const markers: { point: L.LatLngTuple; line: Line; vehicle?: Vehicle }[] =
       [];
-    const key = selected + index + "-" + focus;
+    const key = [selected, index, focus].join("/");
+    if (previous.current !== (selected ? key : "")) active.current?.popup.remove();
     for (const line of lines) {
       const dir = line.directions[index] ?? line.directions[0];
       if (!dir?.line.length) continue;
@@ -78,7 +83,7 @@ export default function TransitMap({
         }).addTo(group);
         L.polyline(dir.line, { weight: 4.6, color: shade, dashArray })
           .addTo(group)
-          .on("click", () => choose(line.id));
+          .on("click", () => choose(line.id, index));
       }
       if (selected) {
         if (previous.current !== key) {
@@ -117,18 +122,17 @@ export default function TransitMap({
             .on("click", () => stop(i));
         });
       }
-      if (vehicles)
-        for (const v of line.vehicles)
-          markers.push({ point: v.point, line, vehicle: true });
+      if (vehicles && !offline)
+        for (const v of selected ? dir.vehicles : line.vehicles)
+          markers.push({ point: v.point, line, vehicle: v });
       if (
         paths &&
         !selected &&
-        (!vehicles || !line.vehicles.length || line.ferry)
+        (!vehicles || offline || !line.vehicles.length || line.ferry)
       ) {
         markers.push({
           point: dir.line[Math.floor(dir.line.length * 0.5)],
           line,
-          vehicle: false,
         });
       }
     }
@@ -139,10 +143,17 @@ export default function TransitMap({
     function drawMarkers() {
       const occupied: L.Point[] = [];
       pins.clearLayers();
+      let matched = false;
       for (const { point, line, vehicle } of markers) {
+        const identity = vehicle && [line.id, vehicle.tripId, vehicle.id || vehicle.label || vehicle.tripId || point].join("/");
+        const popup = active.current;
+        if (popup && identity === popup.key) {
+          matched = true;
+          if (!popup.popup.getLatLng()?.equals(point)) popup.popup.setLatLng(point);
+        }
         const p = map.latLngToContainerPoint(point);
         if (
-          !selected &&
+          !selected && identity !== popup?.key &&
           occupied.some(
             (o) => Math.abs(o.x - p.x) < 57 && Math.abs(o.y - p.y) < 39,
           )
@@ -154,13 +165,54 @@ export default function TransitMap({
         node.style.background = color(line);
         node.innerHTML = line.ferry ? ship : vehicle ? bus : "";
         if (!line.ferry) node.append(line.id);
-        L.marker(point, {
+        if (vehicle?.bearing != null) {
+          const arrow = document.createElement("span");
+          arrow.className = "heading";
+          arrow.style.transform = "rotate(" + vehicle.bearing + "deg)";
+          arrow.style.color = color(line);
+          node.append(arrow);
+        }
+        const mode = line.ferry ? "Ferry" : "Bus";
+        const number = vehicle?.label || vehicle?.id;
+        const title = number ? mode + " #" + number : line.name;
+        const marker = L.marker(point, {
           icon: L.divIcon({ className: "", html: node, iconSize: [0, 0] }),
-          title: line.name,
-        })
-          .addTo(pins)
-          .on("click", () => choose(line.id));
+          title,
+          riseOnHover: true,
+        }).addTo(pins);
+        marker.on("click", () => {
+          if (!vehicle || !identity) return choose(line.id);
+          const direction = line.directions.findIndex(d => d.direction === vehicle.direction);
+          const destination = vehicle.destination || line.directions[direction]?.destination;
+          const card = document.createElement("div");
+          card.className = "vehicle-card";
+          const heading = document.createElement("strong");
+          heading.textContent = number ? title : mode;
+          const detail = document.createElement("small");
+          detail.textContent = "Vehicle ID " + (vehicle.id || "unavailable");
+          const route = document.createElement("div");
+          route.textContent = (line.ferry ? line.name : "Route " + line.id) +
+            (destination ? " → " + destination : " · Direction unknown");
+          card.append(heading, detail, route);
+          if (!selected && direction >= 0) {
+            const open = document.createElement("button");
+            open.textContent = "View route →";
+            open.onclick = () => choose(line.id, direction);
+            card.append(open);
+          }
+          const desktop = innerWidth > 740;
+          const popup = L.popup({
+            offset: [0, -14],
+            autoPanPaddingTopLeft: desktop ? [402, 15] : [12, 12],
+            autoPanPaddingBottomRight: desktop ? [70, 65] : [48, map.getSize().y * 0.46],
+          }).setLatLng(point).setContent(card).openOn(map);
+          active.current = {popup, key: identity};
+          popup.on("remove", () => {
+            if (active.current?.popup === popup) active.current = null;
+          });
+        });
       }
+      if (!matched) active.current?.popup.remove();
     }
     const pins = L.layerGroup().addTo(group);
     drawMarkers();
@@ -169,7 +221,7 @@ export default function TransitMap({
       map.off("zoomend", drawMarkers);
       group.remove();
     };
-  }, [lines, selected, index, choose, stop, focus, vehicles, paths]);
+  }, [lines, selected, index, choose, stop, focus, vehicles, paths, offline]);
   return (
     <>
       <div ref={element} className="map" aria-label="Halifax transit map" />
